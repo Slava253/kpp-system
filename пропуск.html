@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Система пропусков</title>
+
+<style>
+body{
+ margin:0;
+ min-height:100vh;
+ font-family:Arial;
+ background:#f0f0f0;
+ display:flex;
+ justify-content:center;
+ align-items:center;
+ transition:.3s;
+}
+.box{
+ background:#fff;
+ padding:20px;
+ border-radius:10px;
+ width:100%;
+ max-width:480px;
+ text-align:center;
+ box-shadow:0 0 20px rgba(0,0,0,.2);
+}
+input{
+ padding:12px;
+ font-size:18px;
+ width:100%;
+ max-width:260px;
+ margin-bottom:10px;
+ text-align:center;
+}
+button{
+ padding:12px;
+ font-size:16px;
+ margin:5px;
+ width:100%;
+ max-width:260px;
+ cursor:pointer;
+}
+.hidden{display:none}
+.status{font-size:18px;font-weight:bold;margin-top:10px}
+.error{color:red;font-weight:bold}
+.log{max-height:260px;overflow-y:auto;text-align:left}
+.topbar{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ flex-wrap:wrap;
+ gap:10px;
+}
+.logout{background:#d9534f;color:#fff}
+@media (max-width:480px){
+ h2{font-size:20px}
+ button{font-size:18px}
+}
+</style>
+</head>
+
+<body>
+
+<!-- ВХОД -->
+<div class="box" id="loginBox">
+ <h3>Вход</h3>
+ <input id="login" placeholder="Логин">
+ <input id="password" type="password" placeholder="Пароль">
+ <button onclick="loginUser()">Войти</button>
+</div>
+
+<!-- ОСНОВНОЙ ЭКРАН -->
+<div class="box hidden" id="main">
+ <div class="topbar">
+   <div id="who"></div>
+   <button class="logout" onclick="logout()">Выйти</button>
+ </div>
+
+ <h2>КПП</h2>
+
+ <input id="pass" placeholder="Номер пропуска">
+ <button onclick="handle('Пришёл')">Пришёл</button>
+ <button onclick="confirmExit()">Ушёл</button>
+
+ <hr>
+
+ <h3>Поиск по имени</h3>
+ <input id="nameSearch" placeholder="Введите имя">
+ <button onclick="searchByName()">Найти</button>
+ <div id="searchResult" class="status"></div>
+
+ <div id="adminButtons" class="hidden">
+   <hr>
+   <button onclick="show('insideBox')">Кто сейчас внутри</button>
+   <button onclick="show('logBox')">Журнал</button>
+   <button onclick="show('unlockBox')">Разблокировать</button>
+   <button onclick="show('blockBox')">Заблокировать</button>
+   <button onclick="show('addBox')">Добавить пропуск</button>
+ </div>
+
+ <div class="status" id="status"></div>
+</div>
+
+<!-- КТО ВНУТРИ -->
+<div class="box hidden" id="insideBox">
+ <h3>Сейчас внутри</h3>
+ <ul id="insideList"></ul>
+ <button onclick="back()">Назад</button>
+</div>
+
+<!-- ЖУРНАЛ -->
+<div class="box hidden" id="logBox">
+ <h3>Журнал</h3>
+ <div class="log"><ul id="logList"></ul></div>
+ <button onclick="back()">Назад</button>
+</div>
+
+<!-- РАЗБЛОК -->
+<div class="box hidden" id="unlockBox">
+ <h3>Разблокировать</h3>
+ <input id="unlockPass" placeholder="Номер пропуска">
+ <button onclick="unlock()">Разблокировать</button>
+ <button onclick="back()">Назад</button>
+</div>
+
+<!-- БЛОК -->
+<div class="box hidden" id="blockBox">
+ <h3>Заблокировать</h3>
+ <input id="blockPass" placeholder="Номер пропуска">
+ <button onclick="block()">Заблокировать</button>
+ <button onclick="back()">Назад</button>
+</div>
+
+<!-- ДОБАВИТЬ -->
+<div class="box hidden" id="addBox">
+ <h3>Добавить пропуск</h3>
+ <input id="newPass" placeholder="Номер пропуска">
+ <input id="newName" placeholder="Имя владельца">
+ <button onclick="addPass()">Добавить</button>
+ <button onclick="back()">Назад</button>
+</div>
+
+<script>
+// ===== ДАННЫЕ =====
+const PASSES={
+ "2596":"Евгений","8797":"Кристина","0125":"Александра",
+ "8132":"Алексей","9438":"Вероника","5911":"Александр",
+ "1963":"Елена","7958":"Михаил","8650":"Андрей",
+ "9560":"Максим","9406":"Аггата","2347":"Вячеслав",
+ "2026":"Олег","1534":"Виктория","8654":"Василий",
+ "7071":"Анна","1342":"Сергей"
+};
+const USERS={
+ admin:{login:"Slava",pass:"220313",role:"Администратор"},
+ guard:{login:"Guard",pass:"1111",role:"Охранник"}
+};
+
+let currentUser=null;
+const blocked=new Set();
+const inside=new Set();
+
+// ===== УТИЛИТЫ =====
+const dt=()=>new Date().toLocaleDateString()+" "+new Date().toLocaleTimeString();
+function addLog(text,isErr=false){
+ const li=document.createElement("li");
+ li.textContent=text;
+ if(isErr) li.classList.add("error");
+ logList.prepend(li);
+}
+
+// ===== ВХОД / ВЫХОД =====
+function loginUser(){
+ if(login.value===USERS.admin.login && password.value===USERS.admin.pass){
+   currentUser={...USERS.admin};
+   adminButtons.classList.remove("hidden");
+ }
+ else if(login.value===USERS.guard.login && password.value===USERS.guard.pass){
+   currentUser={...USERS.guard};
+   adminButtons.classList.add("hidden");
+ }
+ else return alert("Неверный логин или пароль");
+
+ who.textContent=currentUser.role;
+ loginBox.classList.add("hidden");
+ main.classList.remove("hidden");
+}
+function logout(){
+ location.reload();
+}
+
+// ===== ПРОХОД =====
+function handle(action){
+ const v=pass.value.trim();
+ if(!v) return;
+
+ const name=PASSES[v];
+ const showName=currentUser.role==="Администратор"&&name?` (${name})`:"";
+
+ if(blocked.has(v)){
+   status.textContent="Пропуск заблокирован.";
+   if(currentUser.role==="Охранник") document.body.style.background="red";
+   addLog(`${dt()} — ${currentUser.role} — ${v}${showName} — Заблокирован`,true);
+   return reset();
+ }
+
+ if(PASSES[v]){
+   status.textContent="Записано";
+   if(currentUser.role==="Охранник") document.body.style.background="green";
+   if(action==="Пришёл") inside.add(v);
+   if(action==="Ушёл") inside.delete(v);
+   addLog(`${dt()} — ${currentUser.role} — ${v}${showName} — ${action}`);
+ } else {
+   status.textContent="Ошибка";
+   if(currentUser.role==="Охранник") document.body.style.background="red";
+   addLog(`${dt()} — ${currentUser.role} — ${v} — Ошибка`,true);
+ }
+ reset();
+}
+
+// ===== ПОДТВЕРЖДЕНИЕ ВЫХОДА =====
+function confirmExit(){
+ if(confirm("Вы действительно хотите зафиксировать выход?")){
+   handle("Ушёл");
+ }
+}
+
+function reset(){
+ setTimeout(()=>{
+   document.body.style.background="#f0f0f0";
+   status.textContent="";
+   pass.value="";
+ },3000);
+}
+
+// ===== ОТЧЁТ =====
+function showInside(){
+ insideList.innerHTML="";
+ inside.forEach(p=>{
+   const li=document.createElement("li");
+   li.textContent=`${p} (${PASSES[p]||"?"})`;
+   insideList.appendChild(li);
+ });
+}
+
+// ===== ПРОЧЕЕ =====
+function searchByName(){
+ const q=nameSearch.value.trim().toLowerCase();
+ searchResult.textContent="";
+ for(const [p,n] of Object.entries(PASSES)){
+   if(n.toLowerCase()===q){
+     searchResult.textContent=`Номер пропуска: ${p}`;
+     return;
+   }
+ }
+ searchResult.textContent="Пропуск не найден";
+}
+function block(){blocked.add(blockPass.value.trim());alert("Заблокирован")}
+function unlock(){blocked.delete(unlockPass.value.trim());alert("Разблокирован")}
+function addPass(){PASSES[newPass.value]=newName.value;alert("Добавлен")}
+function show(id){
+ main.classList.add("hidden");
+ document.getElementById(id).classList.remove("hidden");
+ if(id==="insideBox") showInside();
+}
+function back(){
+ document.querySelectorAll(".box").forEach(b=>b.classList.add("hidden"));
+ main.classList.remove("hidden");
+}
+</script>
+
+</body>
+</html>
